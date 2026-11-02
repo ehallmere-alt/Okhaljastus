@@ -8,29 +8,27 @@ Phone `+372 565 1074`, address `Oja tee 10, Tiskre küla`. Site language: **Esto
 - Reply in **Russian**, plainly and honestly. The owner is not a developer: explain changes in simple words.
 - Commit and push to the session branch when the work is done. No PRs unless asked.
 
-## Current state
+## Current state (2026-11-02)
 
-**ON HOLD (owner, 2026-10-31): don't work on this repo until the owner brings it up again.**
+The **live site** (okhaljastus.ee) is a static HTML site: `index.html`, service pages in folders
+(`elupuude-istutamine/`, `elupuude-muuk/`, `haljastus/`, …), area pages `piirkonnad/<area>/` and `ru/rajony/<area>/`,
+articles `artiklid/` and `ru/stati/`, `gallery.html` (photos from Cloudinary via `js/gallery.js`), `sitemap.xml` (hand-edited).
+Text for the home page lives in `js/content.js`. See `README-site.txt` (owner's notes, Russian).
 
-**The old site was removed on purpose** (owner's decision, 2026-10-31). It stays in git history only.
-The **new** O.K Haljastus site exists only on the hosting for now; the owner will download it over FTP and add it here.
+This repo holds **only the public pages** (synced from the server on 2026-11-02). Private parts on the server are
+gitignored and must never be committed, the repo is public: `kabinet/` (home/inverter dashboard, has passwords and tokens),
+`admin/`, `api/`, `Crestudio/`, `hapsalu*.html`, `panel-*.txt`, `upload.html`.
 
-When the new files arrive:
-- Make sure no secrets got committed (`config.php` with DB passwords, `.env`, `wp-config.php`, lead/data JSON). If any did, remove them from the repo and tell the owner to change those passwords.
-- The new site is **plain PHP/HTML with its own custom admin panel** (not WordPress, owner confirmed). Probably built
-  like crestudio.ee (content in JSON under `data/`, admin with password hash). Read it and rewrite this file: structure, commands, deploy.
-- **The GitHub repo is public.** Admin password hashes, leads, client data and any `data/*.json` written by the admin
-  must be gitignored and never committed (same rule as crestudio.ee). If they were uploaded, delete them from the repo
-  and tell the owner to change the admin password.
-- Production data on the hosting is newer than git: never tell the owner to upload `data/` back over it.
-- The owner wants: big `tel:` call buttons (calls are the main lead channel) and a working quote form.
-  A tested implementation (send.php with honeypot, rate limit, leads saved to `data/leads.json`, `data/.htaccess` deny)
-  is in git history: commit `0913318`. Reuse it if the new site has no working form.
-- Hosting: same provider as crestudio.ee (PHP available) but a **separate FTP account**.
+Known issues reported to the owner (not fixed, owner's call): Facebook access tokens (`EAA…`) inside publicly served
+`hapsalu.html`, `Crestudio/hapsalu.html`, `kabinet/`; a plaintext password in `kabinet/config.php` (403 from the web).
+www → non-www returns 302 from the hosting panel (Elkdata); `.htaccess` already has the 301 rule.
+
+Deploy: same as crestudio.ee: SSH app (separate account), web root `~/htdocs`, 📎 upload + `unzip -o`. Check the live
+site first. Area pages were generated from the Viimsi page (`piirkonnad/viimsi/`) and must stay in that markup.
 
 ## Commands
 
-No build step, no dependencies. Plain HTML/CSS/JS.
+No build step, no dependencies. Static HTML/CSS/JS (the old send.php/data setup below is from the removed old site).
 
 ```bash
 # Local preview (PHP needed for the form)

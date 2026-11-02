@@ -1,0 +1,33 @@
+User-agent: *
+Allow: /
+Disallow: /upload.html
+Disallow: /admin/
+Disallow: /api/
+Disallow: /kalkulaator/
+Disallow: /ru/kalkulyator/
+
+# Агрессивные SEO-боты (не Google/Bing) — не нужны
+User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: PetalBot
+User-agent: BLEXBot
+User-agent: Bytespider
+Disallow: /
+
+# ИИ-поиск (ChatGPT, Perplexity, Claude, Grok, Gemini) — пусть находят и советуют нас
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Google-Extended
+User-agent: xAI-Bot
+User-agent: GrokBot
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+
+Sitemap: https://okhaljastus.ee/sitemap.xml

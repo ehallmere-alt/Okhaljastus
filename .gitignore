@@ -1,2 +1,10 @@
 data/*.json
 .DS_Store
+# Private parts of the live site: never commit (contain passwords, tokens, home devices)
+kabinet/
+admin/
+api/
+Crestudio/
+hapsalu*.html
+panel-*.txt
+upload.html
