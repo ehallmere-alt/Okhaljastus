@@ -13,7 +13,7 @@ Phone `+372 565 1074`, address `Oja tee 10, Tiskre küla`. Site language: **Esto
 The **live site** (okhaljastus.ee) is a static HTML site: `index.html`, service pages in folders
 (`elupuude-istutamine/`, `elupuude-muuk/`, `haljastus/`, …), area pages `piirkonnad/<area>/` and `ru/rajony/<area>/`,
 articles `artiklid/` and `ru/stati/`, `gallery.html` (photos from Cloudinary via `js/gallery.js`), `sitemap.xml` (hand-edited).
-Text for the home page lives in `js/content.js`. See `README-site.txt` (owner's notes, Russian).
+Text for the home page lives in `js/content.js`. The owner's README.txt on the server is NOT committed (it names the Cloudinary upload preset).
 
 This repo holds **only the public pages** (synced from the server on 2026-11-02). Private parts on the server are
 gitignored and must never be committed, the repo is public: `kabinet/` (home/inverter dashboard, has passwords and tokens),
