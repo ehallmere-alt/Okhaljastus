@@ -1,0 +1,139 @@
+name: okhaljastus.ee — сайт
+
+# push в main с изменениями в site/  → deploy (бэкап, проверка конфликтов, Cloudflare purge, проверка страниц, автооткат)
+# вручную (Actions → Run workflow):  check | pull | deploy | rollback
+# каждую ночь: pull (живой сервер → git, чтобы git всегда = сайт)
+on:
+  push:
+    branches: [main]
+    paths: ['site/**']
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'check = проверка; pull = сервер → git; deploy = git → сервер; rollback = откатить последний деплой'
+        required: true
+        type: choice
+        options: [check, pull, deploy, rollback]
+        default: check
+      backup:
+        description: 'rollback: метка бэкапа (по умолчанию последний)'
+        required: false
+        default: last
+
+permissions:
+  contents: write
+
+concurrency:
+  group: okhaljastus-production
+  cancel-in-progress: false
+
+jobs:
+  site:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OP: ${{ github.event_name == 'push' && 'deploy' || github.event_name == 'schedule' && 'pull' || inputs.operation }}
+      OKH_DEPLOY: ${{ secrets.OKH_DEPLOY }}
+      CF_TOKEN: ${{ secrets.OKH_CF_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with: { fetch-depth: 0 }
+
+      - name: Репозиторий должен быть приватным
+        run: |
+          set -euo pipefail
+          priv=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY" | jq -r .private)
+          if [[ "$priv" != true ]]; then
+            echo '::error::Репозиторий публичный. Сделай его Private (Settings → General → Danger Zone → Change visibility), иначе код сайта виден всем.'
+            exit 1
+          fi
+
+      - name: SSH
+        run: bash .github/scripts/okh-ssh-prep.sh
+
+      - name: Check
+        if: env.OP == 'check'
+        run: |
+          set -euo pipefail
+          cat .github/scripts/okh-common.sh .github/scripts/okh-remote-check.sh | ssh -T okh "bash -s -- $OKH_D" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$CF_TOKEN" ]]; then
+            z=$(curl -fsS -H "Authorization: Bearer $CF_TOKEN" 'https://api.cloudflare.com/client/v4/zones?name=okhaljastus.ee' | jq -r '.result[0].id // empty')
+            [[ -n "$z" ]] && echo 'Cloudflare: токен работает' | tee -a "$GITHUB_STEP_SUMMARY" || echo '::warning::Cloudflare токен не видит зону okhaljastus.ee'
+          else
+            echo 'Cloudflare: токена нет — после деплоя кеш надо чистить вручную' | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Deploy
+        id: deploy
+        if: env.OP == 'deploy'
+        run: |
+          set -euo pipefail
+          bash .github/scripts/okh-build-deploy.sh "$RUNNER_TEMP/dep"
+          if [[ "$OKH_N" == 0 ]]; then echo 'Нечего ставить: site/ совпадает с сервером.' | tee -a "$GITHUB_STEP_SUMMARY"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          ssh -T okh "mkdir -p ~/okh-deploy/incoming && chmod 700 ~/okh-deploy && cat > ~/okh-deploy/incoming/new.tgz" < "$RUNNER_TEMP/dep/new.tgz"
+          ssh -T okh "cat > ~/okh-deploy/incoming/manifest.tsv" < "$RUNNER_TEMP/dep/manifest.tsv"
+          cat .github/scripts/okh-common.sh .github/scripts/okh-remote-deploy.sh | ssh -T okh "bash -s -- $OKH_D" | tee "$RUNNER_TEMP/dep/log.txt"
+          grep -q '^ГОТОВО' "$RUNNER_TEMP/dep/log.txt"
+          { echo '### Поставлено на сайт'; echo '```'; cat "$RUNNER_TEMP/dep/log.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "deployed=1" >> "$GITHUB_OUTPUT"
+
+      - name: Cloudflare purge
+        if: (env.OP == 'deploy' && steps.deploy.outputs.deployed == '1') || env.OP == 'rollback'
+        run: bash .github/scripts/okh-cf-purge.sh
+
+      - name: Проверка страниц (автооткат если сайт сломан)
+        if: env.OP == 'deploy' && steps.deploy.outputs.deployed == '1'
+        run: |
+          set -euo pipefail
+          fail=0
+          urls=("https://okhaljastus.ee/" "https://okhaljastus.ee/ru/")
+          while IFS=$'\t' read -r op p old; do
+            [[ "$op" == P ]] || continue
+            case "$p" in admin/*|api/*|kabinet/*) continue;; esac
+            case "$p" in index.html|*/index.html) urls+=("https://okhaljastus.ee/${p%index.html}");; *.html) urls+=("https://okhaljastus.ee/$p");; esac
+          done < "$RUNNER_TEMP/dep/manifest.tsv"
+          for u in "${urls[@]:0:15}"; do
+            c=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 30 "$u?okhcheck=$GITHUB_RUN_ID" || echo 000)
+            echo "$c $u" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [[ "$u" == https://okhaljastus.ee/ || "$u" == https://okhaljastus.ee/ru/ ]]; then [[ "$c" == 200 ]] || fail=1
+            else [[ "$c" =~ ^[1-4][0-9][0-9]$ ]] || fail=1; fi
+          done
+          if [[ $fail == 1 ]]; then
+            echo '::error::Сайт отвечает ошибкой после деплоя — откатываю'
+            cat .github/scripts/okh-common.sh .github/scripts/okh-remote-rollback.sh | ssh -T okh "bash -s -- $OKH_D last"
+            bash .github/scripts/okh-cf-purge.sh || true
+            exit 1
+          fi
+
+      - name: Rollback
+        if: env.OP == 'rollback'
+        run: |
+          set -euo pipefail
+          b='${{ inputs.backup }}'; [[ "$b" =~ ^(last|[0-9]{8}-[0-9]{6})$ ]] || { echo '::error::bad backup'; exit 1; }
+          cat .github/scripts/okh-common.sh .github/scripts/okh-remote-rollback.sh | ssh -T okh "bash -s -- $OKH_D $b" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync сервер → git
+        if: env.OP == 'pull' || env.OP == 'rollback' || (env.OP == 'deploy' && steps.deploy.outputs.deployed == '1')
+        run: |
+          set -euo pipefail
+          cat .github/scripts/okh-common.sh .github/scripts/okh-remote-pull.sh | ssh -T okh "bash -s -- $OKH_D" > "$RUNNER_TEMP/live.tgz"
+          tar -tzf "$RUNNER_TEMP/live.tgz" >/dev/null
+          tar -tzf "$RUNNER_TEMP/live.tgz" | grep -qx './index.html' || { echo '::error::в архиве нет index.html'; exit 1; }
+          git config user.name 'okh-sync'
+          git config user.email 'okh-sync@users.noreply.github.com'
+          git fetch -q origin main && git checkout -q -B main origin/main
+          rm -rf site && mkdir site && tar -xzf "$RUNNER_TEMP/live.tgz" -C site
+          find site -type l -delete
+          git add -A site
+          if git diff --cached --quiet; then echo 'Git уже совпадает с сервером.' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            git commit -q -m "live: синхронизация с сервером ($OP, run $GITHUB_RUN_ID)"
+            echo "Синхронизировано: $(git show --stat --oneline HEAD | tail -1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          git tag -f live
+          git push -q origin HEAD:main
+          git push -q -f origin refs/tags/live
